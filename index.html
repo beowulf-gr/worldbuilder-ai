@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Worldbuilder AI Assistant</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #121212;
+            color: #e0e0e0;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+    
+        .container {
+            width: 100%;
+            max-width: 800px;
+        }
+    
+        h1 {
+            color: #bb86fc;
+        }
+    
+        textarea,
+        button,
+        input {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 10px;
+            box-sizing: border-box;
+            border-radius: 5px;
+            border: 1px solid #333;
+            background-color: #2c2c2c;
+            color: #e0e0e0;
+            font-size: 1rem;
+            resize: none;
+            /* Add this to hide the manual resize handle */
+            overflow-y: hidden;
+            /* Add this to hide the scrollbar during resize */
+            line-height: 1.5;
+            /* Add this for better spacing */
+        }
+    
+        button {
+            cursor: pointer;
+            background-color: #6200ee;
+            border: none;
+            font-weight: bold;
+        }
+    
+        button:hover {
+            background-color: #3700b3;
+        }
+    
+        button:disabled {
+            background-color: #333;
+            cursor: not-allowed;
+        }
+    
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+        }
+    
+        .chat-log {
+            height: 400px;
+            overflow-y: auto;
+            border: 1px solid #333;
+            padding: 10px;
+            margin-bottom: 10px;
+            background-color: #1e1e1e;
+            border-radius: 5px;
+        }
+    
+        .message {
+            margin-bottom: 15px;
+            padding: 10px;
+            border-radius: 8px;
+            line-height: 1.5;
+        }
+    
+        .user-message {
+            background-color: #2a3942;
+            text-align: right;
+        }
+    
+        .ai-message {
+            background-color: #005c4b;
+        }
+    
+        .loader {
+            text-align: center;
+            color: #aaa;
+            font-style: italic;
+        }
+    
+        .hidden {
+            display: none;
+        }
+    
+        .secondary-button {
+            background-color: #444;
+        }
+    
+        .secondary-button:hover {
+            background-color: #555;
+        }
+	/* NEW: Styling for the download buttons */
+        .download-options { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+        .download-button { background-color: #00796b; }
+        .download-button:hover { background-color: #004d40; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>AI Worldbuilder 💾</h1>
+    <button id="new-session-button" class="secondary-button hidden">Start New World</button>
+
+    <div id="setup-view">
+        <h2>Describe Your World</h2>
+	<p> This is a tool designed to help you get your creative juices flowing. </p>
+	<p> You should start by entering a short description of the world you are building and then the system will ask you questions about the world. </p>
+	<p> The system remembers the entire discussion and takes into account in the questions it asks. </p>
+	<p> When you are done, you can click finish and a detailed write-up of your world will be generated, along with a transcript of the Q&A </p>
+        <textarea id="world-description" minlength="10" required rows="5" placeholder="e.g., A desert planet where cities are carved into massive, wandering beasts..."></textarea>
+        <button id="start-button">Start Building</button>
+    </div>
+
+    <div id="interaction-view" class="hidden">
+        <h2>Conversation</h2>
+        <div id="chat-log" class="chat-log"></div>
+        
+        <div id="input-area">
+        <textarea id="user-answer" rows="1" placeholder="Answer the question here..."></textarea>
+        <div class="action-buttons">
+            <button id="answer-button">Answer</button>
+                <button id="skip-button">Skip Question</button>
+                <button id="not-interested-button">Not Interested in This Topic</button>
+            </div>
+            <button id="finish-button" style="background-color: #03dac6; color: #000; margin-top: 10px;">Finish & Generate World Summary</button>
+        </div>
+    </div>
+    
+    <div id="output-view" class="hidden">
+        <h2>Your World</h2>
+	<h3>Detailed Write-up</h3>
+        <div id="writeup-output" style="white-space: pre-wrap; background-color: #1e1e1e; padding: 10px; border-radius: 5px;"></div>
+        <h3>Q&A Log</h3>
+        <pre id="qa-log-output" style="white-space: pre-wrap; background-color: #1e1e1e; padding: 10px; border-radius: 5px;"></pre>       
+
+	<!-- NEW: Download buttons section -->
+        <div class="download-options">
+            <button id="download-writeup-btn" class="download-button">Download Write-up (PDF)</button>
+            <button id="download-qa-btn" class="download-button">Download Q&A Log (PDF)</button>
+            <button id="download-both-btn" class="download-button">Download Both (PDF)</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const API_URL = '/worldbuilder';
+    // const API_URL = '';
+    let sessionId = null;
+
+    // DOM Elements (Added newSessionButton)
+    const newSessionButton = document.getElementById('new-session-button');
+    const setupView = document.getElementById('setup-view');
+    const interactionView = document.getElementById('interaction-view');
+    const outputView = document.getElementById('output-view');
+    const startButton = document.getElementById('start-button');
+    const worldDescription = document.getElementById('world-description');
+    const chatLog = document.getElementById('chat-log');
+    const userAnswer = document.getElementById('user-answer');
+    const answerButton = document.getElementById('answer-button');
+    const skipButton = document.getElementById('skip-button');
+    const notInterestedButton = document.getElementById('not-interested-button');
+    const finishButton = document.getElementById('finish-button');
+    const writeupOutput = document.getElementById('writeup-output'); // 👈 ADD THIS LINE
+    const qaLogOutput = document.getElementById('qa-log-output');
+
+    // NEW: Download button elements
+    const downloadWriteupBtn = document.getElementById('download-writeup-btn');
+    const downloadQaBtn = document.getElementById('download-qa-btn');
+    const downloadBothBtn = document.getElementById('download-both-btn');
+
+    // --- NEW PDF Generation Function ---
+    async function generatePdf(writeupContent, qaContent, filename) {
+        const downloadButtons = document.querySelectorAll('.download-button');
+        downloadButtons.forEach(btn => {
+            btn.disabled = true;
+            btn.textContent = 'Generating...';
+        });
+
+        const payload = {
+            writeup_text: writeupContent,
+            qa_log_text: qaContent,
+            filename: `${filename}.pdf`
+        };
+
+        try {
+            const response = await fetch(`${API_URL}/generate_pdf`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (response.ok) {
+                // Get the PDF data as a "blob"
+                const blob = await response.blob();
+                // Create a temporary URL for the blob
+                const url = window.URL.createObjectURL(blob);
+                // Create a hidden link element
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = `${filename}.pdf`;
+                document.body.appendChild(a);
+                // Simulate a click to trigger the download
+                a.click();
+                // Clean up by revoking the temporary URL
+                window.URL.revokeObjectURL(url);
+            } else {
+                alert('Failed to generate PDF on the server.');
+            }
+        } catch (error) {
+            alert(`An error occurred: ${error}`);
+        }
+
+        // Re-enable buttons and restore text
+        downloadButtons.forEach(btn => btn.disabled = false);
+        downloadWriteupBtn.textContent = 'Download Write-up (PDF)';
+        downloadQaBtn.textContent = 'Download Q&A Log (PDF)';
+        downloadBothBtn.textContent = 'Download Both (PDF)';
+    }
+    // --- Event Listeners (New listeners for download buttons) ---
+    
+    // NEW: Click handlers for the download buttons
+    downloadWriteupBtn.addEventListener('click', () => {
+	    const content = writeupOutput.innerText;
+        generatePdf(content, null, 'worldbuilder-write-up');
+    });
+
+    downloadQaBtn.addEventListener('click', () => {
+	    const content = qaLogOutput.textContent;
+        generatePdf(null, content, 'worldbuilder-qa-log');
+    });
+
+    downloadBothBtn.addEventListener('click', () => {
+	const writeup = writeupOutput.innerText;
+	const qa = qaLogOutput.textContent;
+        generatePdf(writeup, qa, 'worldbuilder-full-report');
+    });
+
+    // NEW: Auto-expanding textarea logic
+    const userAnswerTextarea = document.getElementById('user-answer');
+
+    userAnswerTextarea.addEventListener('input', () => {
+        userAnswerTextarea.style.height = 'auto'; // Reset height
+        userAnswerTextarea.style.height = `${userAnswerTextarea.scrollHeight}px`; // Set to content height
+    });
+
+    // --- NEW: Save and Load Functions ---
+    
+    function saveSession() {
+        if (sessionId) {
+            const sessionData = {
+                sessionId: sessionId,
+                chatHTML: chatLog.innerHTML // Saving the rendered HTML is simplest
+            };
+            localStorage.setItem('worldbuilderSession', JSON.stringify(sessionData));
+        }
+    }
+
+    function loadSession() {
+        const savedSession = localStorage.getItem('worldbuilderSession');
+        if (savedSession) {
+            const sessionData = JSON.parse(savedSession);
+            sessionId = sessionData.sessionId;
+            chatLog.innerHTML = sessionData.chatHTML;
+            
+            // Show the main interaction view and hide the setup view
+            setupView.classList.add('hidden');
+            interactionView.classList.remove('hidden');
+            newSessionButton.classList.remove('hidden');
+        }
+    }
+
+    function clearSession() {
+        localStorage.removeItem('worldbuilderSession');
+        window.location.reload(); // Easiest way to reset the page
+    }
+
+    // --- Core Functions (Unchanged except for calls to saveSession) ---
+
+    function addMessage(text, sender) {
+        const existingLoader = document.querySelector('.loader');
+        if (existingLoader) existingLoader.remove();
+        const messageDiv = document.createElement('div');
+        messageDiv.classList.add('message', `${sender}-message`);
+        messageDiv.textContent = text;
+        chatLog.appendChild(messageDiv);
+        chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    function showLoader() {
+        const loaderDiv = document.createElement('div');
+        loaderDiv.classList.add('loader');
+        loaderDiv.textContent = 'The Lorekeeper is thinking...';
+        chatLog.appendChild(loaderDiv);
+        chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    async function sendInteraction(action, text = null) {
+        showLoader();
+        toggleButtons(false);
+
+        const payload = { session_id: sessionId, action: action };
+        if (text) {
+            payload.text = text;
+            addMessage(text, 'user');
+        }
+        
+        // MODIFIED: Save after adding user message
+        saveSession(); 
+
+        const response = await fetch(`${API_URL}/interact`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+
+        if (response.ok) {
+            const data = await response.json();
+            addMessage(data.next_question, 'ai');
+        } else {
+            addMessage('Error: Could not get a response from the server. Your session might have expired on the server. Please start a new session.', 'ai');
+        }
+        toggleButtons(true);
+        saveSession(); // MODIFIED: Save after getting AI response
+    }
+    
+    function toggleButtons(enabled) {
+        answerButton.disabled = !enabled;
+        skipButton.disabled = !enabled;
+        notInterestedButton.disabled = !enabled;
+        finishButton.disabled = !enabled;
+    }
+
+    // --- Event Listeners ---
+
+    // NEW: Listener for the "New Session" button
+    newSessionButton.addEventListener('click', () => {
+        if (confirm('Are you sure you want to delete this world and start a new one? All progress will be lost.')) {
+            clearSession();
+        }
+    });
+
+    startButton.addEventListener('click', async () => {
+        // const description = worldDescription.value;
+        const description = document.getElementById('world-description').value.trim();
+        if (description.length < 10) {
+            alert('Please provide a more detailed description.');
+            return;
+        }
+
+        startButton.disabled = true;
+        startButton.textContent = 'Creating world...';
+
+        const response = await fetch(`${API_URL}/start_session`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ world_description: description })
+        });
+
+        if (response.ok) {
+            const data = await response.json();
+            sessionId = data.session_id;
+            addMessage(`Initial concept: ${description}`, 'user');
+            addMessage(data.first_question, 'ai');
+            setupView.classList.add('hidden');
+            interactionView.classList.remove('hidden');
+            newSessionButton.classList.remove('hidden');
+            saveSession(); // MODIFIED: Save the brand new session
+        } else {
+            alert('Error: Could not start a new session.');
+            startButton.disabled = false;
+            startButton.textContent = 'Start Building';
+        }
+    });
+
+    answerButton.addEventListener('click', () => {
+        const text = userAnswer.value;
+        if (!text) return;
+        sendInteraction('answer', text);
+        userAnswer.value = '';
+    });
+    
+    userAnswer.addEventListener('keydown', (event) => {
+        // Submit on Enter, but allow new lines with Shift+Enter
+        if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault(); 
+            answerButton.click();
+        }
+    });
+
+    skipButton.addEventListener('click', () => {
+        addMessage('[Skipped question]', 'user');
+        sendInteraction('skip');
+    });
+
+    notInterestedButton.addEventListener('click', () => {
+        addMessage('[Not interested in this topic]', 'user');
+        sendInteraction('not_interested');
+    });
+    
+    finishButton.addEventListener('click', async () => {
+        if (!confirm('Are you sure you want to end the session?')) return;
+        
+        toggleButtons(false);
+        addMessage('Finalizing your world...', 'ai');
+        
+        const response = await fetch(`${API_URL}/finish_session`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId, action: 'answer' })
+        });
+        
+        if (response.ok) {
+            const data = await response.json();
+            document.getElementById('qa-log-output').textContent = data.qa_log;
+            document.getElementById('writeup-output').innerHTML = data.detailed_writeup.replace(/\n/g, '<br>'); 
+            
+            interactionView.classList.add('hidden');
+            outputView.classList.remove('hidden');
+            newSessionButton.classList.add('hidden'); // Hide on final screen
+            localStorage.removeItem('worldbuilderSession'); // MODIFIED: Clean up after finishing
+        } else {
+            addMessage('Error: Could not generate summary.', 'ai');
+            toggleButtons(true);
+        }
+    });
+    
+    // NEW: Load session when the page loads
+    document.addEventListener('DOMContentLoaded', loadSession);
+
+</script>
+
+</body>
+</html>
